@@ -1,4 +1,4 @@
--- ZEZ Fast Attack Script (Fruit Hits Like Melee + Hide VFX + Fixed ZEZ Drag/Toggle + YAS/NO Unload)
+-- ZEZ Fast Attack Script (No Clicks + Keep Fruit Equipped + Melee Hit Path + Hide VFX + Fixed ZEZ Drag/Toggle)
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -8,13 +8,10 @@ local Workspace = game:GetService("Workspace")
 local player = Players.LocalPlayer
 local camera = Workspace.CurrentCamera
 
-local vim = nil
-pcall(function() vim = game:GetService("VirtualInputManager") end)
-
 local ICON_SIZE = 44
 local scriptUnloaded = false
 local connections = {}
-local hiddenVfx = {} -- [Instance] = origEnabled / origTransparency
+local hiddenVfx = {}
 
 local function trackConn(c)
 	connections[#connections + 1] = c
@@ -334,19 +331,13 @@ end
 local function restoreVfx()
 	for inst, prev in pairs(hiddenVfx) do
 		if inst and inst.Parent then
-			pcall(function()
-				if inst:IsA("ParticleEmitter") or inst:IsA("Trail") or inst:IsA("Beam") or inst:IsA("Light") then
-					inst.Enabled = prev
-				elseif inst:IsA("Highlight") then
-					inst.Enabled = prev
-				end
-			end)
+			pcall(function() inst.Enabled = prev end)
 		end
 		hiddenVfx[inst] = nil
 	end
 end
 
-local function hideFruitVfx(char, tool)
+local function hideVfx(char, tool)
 	local seen = {}
 	local function scan(container)
 		if not container then return end
@@ -391,9 +382,9 @@ task.defer(function()
 			return
 		end
 
-		local fruitEquipped = isFruitTool(tool)
-		if fruitEquipped then
-			hideFruitVfx(char, tool)
+		-- إخفاء VFX للفاكهة مع إبقائها مجهزة (بدون تبديل للميلي)
+		if isFruitTool(tool) then
+			hideVfx(char, tool)
 		else
 			restoreVfx()
 		end
@@ -423,6 +414,7 @@ task.defer(function()
 			root.CFrame = CFrame.lookAt(root.Position, Vector3.new(focus[2].Position.X, root.Position.Y, focus[2].Position.Z))
 		end
 
+		-- مسار ضرب Melee بدون كليكات مع إبقاء الفاكهة مجهزة
 		local net = ReplicatedStorage:FindFirstChild("Modules")
 		net = net and net:FindFirstChild("Net")
 		if net then
@@ -441,17 +433,9 @@ task.defer(function()
 			end
 		end
 
-		-- نفس مسار الأسلوب للفاكهة لضمان الدمج والماستري، مع إخفاء الـ VFX
-		pcall(function() tool:Activate() end)
-		if not UserInputService.TouchEnabled then
-			if type(mouse1click) == "function" then pcall(mouse1click) end
-			if vim then
-				pcall(function()
-					local vp = (camera and camera.ViewportSize) or Vector2.new(800, 600)
-					vim:SendMouseButtonEvent(vp.X * 0.5, vp.Y * 0.5, 0, true, game, 1)
-					vim:SendMouseButtonEvent(vp.X * 0.5, vp.Y * 0.5, 0, false, game, 1)
-				end)
-			end
+		-- تفعيل داخلي خفيف للفاكهة بدون محاكاة نقر ماوس
+		if isFruitTool(tool) then
+			pcall(function() tool:Activate() end)
 		end
 	end))
 end)
