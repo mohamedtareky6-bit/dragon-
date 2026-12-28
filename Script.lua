@@ -1,4 +1,4 @@
--- ZEZ Dragon Fast Attack Script (Instant Boot + Dragon fast + Melee Speed + Hide Claws/Anim + YAS/NO Unload)
+-- ZEZ Fast Attack Script (No Dragon + Silent Fruit Hit/Mastery + Fixed ZEZ Drag/Toggle + YAS/NO Unload)
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -14,7 +14,6 @@ pcall(function() vim = game:GetService("VirtualInputManager") end)
 local ICON_SIZE = 44
 local scriptUnloaded = false
 local connections = {}
-local hiddenParts = {} -- [BasePart] = { origTransparency, origLocalTrans, hadLocal }
 
 local function trackConn(c)
 	connections[#connections + 1] = c
@@ -23,14 +22,12 @@ end
 
 local state = {
 	fastAttack = false,
-	dragonFast = false,
 	multiTarget = true,
 	autoProximity = true,
 	autoFace = false,
 	attackDelay = 0.06,
 	attackRange = 75,
-	maxTargets = 12,
-	activeTab = "FAST ATTACK"
+	maxTargets = 12
 }
 
 local lastAttack = 0
@@ -62,7 +59,7 @@ pcall(function()
 end)
 
 local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "ZezDragonFastGui"
+screenGui.Name = "ZezFastAttackGui"
 screenGui.ResetOnSpawn = false
 screenGui.IgnoreGuiInset = true
 screenGui.DisplayOrder = 999999
@@ -101,17 +98,20 @@ zezButton.Font = Enum.Font.SourceSansBold
 zezButton.TextSize = 14
 zezButton.Text = "ZEZ"
 zezButton.BorderSizePixel = 0
+zezButton.AutoButtonColor = false
+zezButton.Active = true
 zezButton.Parent = screenGui
 round(zezButton, 7)
 stroke(zezButton, Color3.fromRGB(255, 32, 48), 1.6, 0.05)
 
 -- القائمة الرئيسية
 local mainFrame = Instance.new("Frame")
-mainFrame.Size = UDim2.fromOffset(320, 356)
+mainFrame.Size = UDim2.fromOffset(320, 312)
 mainFrame.Position = UDim2.fromOffset(72, 140)
 mainFrame.BackgroundColor3 = Color3.fromRGB(12, 12, 12)
 mainFrame.BorderSizePixel = 0
 mainFrame.Active = true
+mainFrame.Visible = true
 mainFrame.Parent = screenGui
 round(mainFrame, 10)
 stroke(mainFrame, Color3.fromRGB(90, 20, 28), 1.2)
@@ -121,7 +121,7 @@ local function positionMainNearIcon()
 	local p, s = zezButton.AbsolutePosition, zezButton.AbsoluteSize
 	local x = p.X + s.X + 10
 	if x + 320 > vp.X - 8 then x = math.max(8, p.X - 330) end
-	mainFrame.Position = UDim2.fromOffset(x, math.clamp(p.Y, 8, math.max(8, vp.Y - 364)))
+	mainFrame.Position = UDim2.fromOffset(x, math.clamp(p.Y, 8, math.max(8, vp.Y - 320)))
 end
 task.defer(positionMainNearIcon)
 
@@ -237,161 +237,98 @@ local function makeStepper(parent, labelText, y, onMinus, onPlus)
 	return lbl
 end
 
--- مساعدات الدراجون: إخفاء المخالب + إيقاف أنميشن الضربة
-local function isDragonTool(tool)
-	if not tool or not tool:IsA("Tool") then return false end
-	local n = string.lower(tool.Name)
-	return string.find(n, "dragon", 1, true) ~= nil
-end
-
-local function restoreHiddenParts()
-	for part, info in pairs(hiddenParts) do
-		if part and part.Parent then
-			pcall(function()
-				part.Transparency = info.origTransparency
-				if info.hasLocal then
-					part.LocalTransparencyModifier = info.origLocalTrans
-				end
-			end)
-		end
-		hiddenParts[part] = nil
-	end
-end
-
-local function hideDragonClaws(char, tool)
-	local seen = {}
-	local function hideFromContainer(container)
-		if not container then return end
-		for _, d in ipairs(container:GetDescendants()) do
-			if d:IsA("BasePart") then
-				local lower = string.lower(d.Name)
-				local inTool = (container == tool)
-				local isClaw = inTool or string.find(lower, "claw", 1, true) or string.find(lower, "dragon", 1, true) or string.find(lower, "talon", 1, true)
-				if isClaw then
-					seen[d] = true
-					if not hiddenParts[d] then
-						local hasLocal = false
-						local origLocal = 0
-						pcall(function() origLocal = d.LocalTransparencyModifier; hasLocal = true end)
-						hiddenParts[d] = {
-							origTransparency = d.Transparency,
-							origLocalTrans = origLocal,
-							hasLocal = hasLocal
-						}
-					end
-					pcall(function()
-						d.Transparency = 1
-						if hiddenParts[d].hasLocal then
-							d.LocalTransparencyModifier = 1
-						end
-					end)
-				end
-			elseif d:IsA("Trail") or d:IsA("ParticleEmitter") then
-				pcall(function() d.Enabled = false end)
-			end
-		end
-	end
-	hideFromContainer(tool)
-	hideFromContainer(char)
-
-	for part, info in pairs(hiddenParts) do
-		if not seen[part] then
-			if part and part.Parent then
-				pcall(function()
-					part.Transparency = info.origTransparency
-					if info.hasLocal then part.LocalTransparencyModifier = info.origLocalTrans end
-				end)
-			end
-			hiddenParts[part] = nil
-		end
-	end
-end
-
-local function suppressAttackAnims(hum)
-	if not hum then return end
-	local animator = hum:FindFirstChildOfClass("Animator")
-	if not animator then return end
-	for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
-		local name = string.lower(track.Name or "")
-		local prio = track.Priority
-		if prio == Enum.AnimationPriority.Action or prio == Enum.AnimationPriority.Action2
-			or string.find(name, "slash", 1, true) or string.find(name, "attack", 1, true)
-			or string.find(name, "claw", 1, true) or string.find(name, "punch", 1, true)
-			or string.find(name, "dragon", 1, true) then
-			pcall(function() track:Stop(0) end)
-		end
-	end
-end
-
--- أزرار صفحة FAST ATTACK
+-- أزرار صفحة FAST ATTACK (بدون Dragon fast)
 makeToggle(attackPage, "Fast Attack", 0, 40, 16, state.fastAttack, function(b)
 	state.fastAttack = not state.fastAttack
 	styleToggle(b, state.fastAttack, "Fast Attack")
 end)
 
-makeToggle(attackPage, "Dragon fast", 48, 40, 15, state.dragonFast, function(b)
-	state.dragonFast = not state.dragonFast
-	styleToggle(b, state.dragonFast, "Dragon fast")
-	if not state.dragonFast then
-		restoreHiddenParts()
-	end
-end)
-
-makeToggle(attackPage, "Multi-Target All", 96, 34, 14, state.multiTarget, function(b)
+makeToggle(attackPage, "Multi-Target All", 48, 34, 14, state.multiTarget, function(b)
 	state.multiTarget = not state.multiTarget
 	styleToggle(b, state.multiTarget, "Multi-Target All")
 end)
 
-makeToggle(attackPage, "Auto on Proximity", 136, 34, 14, state.autoProximity, function(b)
+makeToggle(attackPage, "Auto on Proximity", 88, 34, 14, state.autoProximity, function(b)
 	state.autoProximity = not state.autoProximity
 	styleToggle(b, state.autoProximity, "Auto on Proximity")
 end)
 
-makeToggle(attackPage, "Auto-Face NPC", 176, 34, 14, state.autoFace, function(b)
+makeToggle(attackPage, "Auto-Face NPC", 128, 34, 14, state.autoFace, function(b)
 	state.autoFace = not state.autoFace
 	styleToggle(b, state.autoFace, "Auto-Face NPC")
 end)
 
-local speedLbl = makeStepper(attackPage, "Delay: 0.06s", 220,
+local speedLbl = makeStepper(attackPage, "Delay: 0.06s", 174,
 	function() state.attackDelay = math.max(0.02, state.attackDelay - 0.02); speedLbl.Text = string.format("Delay: %.2fs", state.attackDelay) end,
 	function() state.attackDelay = math.min(0.50, state.attackDelay + 0.02); speedLbl.Text = string.format("Delay: %.2fs", state.attackDelay) end
 )
-local rangeLbl = makeStepper(attackPage, "Range: 75", 260,
+local rangeLbl = makeStepper(attackPage, "Range: 75", 218,
 	function() state.attackRange = math.max(10, state.attackRange - 10); rangeLbl.Text = "Range: " .. state.attackRange end,
 	function() state.attackRange = math.min(300, state.attackRange + 10); rangeLbl.Text = "Range: " .. state.attackRange end
 )
 
--- سحب الأيقونة وتبديل القائمة
-local dragging, moved, dragStart, startPos, lastToggle = false, false, Vector2.zero, zezButton.Position, 0
-zezButton.InputBegan:Connect(function(i)
-	if not scriptUnloaded and (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType.Touch) then
-		dragging, moved, dragStart, startPos = true, false, Vector2.new(i.Position.X, i.Position.Y), zezButton.Position
+-- سحب الأيقونة وفتح/إغلاق القائمة بشكل موثوق
+local dragInput, dragStart, startPos, moved, lastToggle = nil, Vector2.zero, zezButton.Position, false, 0
+
+local function finishIconDrag()
+	if not dragInput then return end
+	local wasTap = not moved
+	dragInput = nil
+	moved = false
+	if wasTap and not scriptUnloaded and os.clock() - lastToggle > 0.16 then
+		lastToggle = os.clock()
+		local nextVisible = not mainFrame.Visible
+		mainFrame.Visible = nextVisible
+		if nextVisible then
+			confirmFrame.Visible = false
+			attackPage.Visible = true
+			positionMainNearIcon()
+		end
+	end
+end
+
+zezButton.InputBegan:Connect(function(input)
+	if scriptUnloaded or dragInput then return end
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragInput = input
+		dragStart = Vector2.new(input.Position.X, input.Position.Y)
+		startPos = zezButton.Position
+		moved = false
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End and dragInput == input then
+				finishIconDrag()
+			end
+		end)
 	end
 end)
-trackConn(UserInputService.InputChanged:Connect(function(i)
-	if scriptUnloaded or not dragging then return end
-	if i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch then
-		local d = Vector2.new(i.Position.X, i.Position.Y) - dragStart
-		if d.Magnitude > 10 then moved = true end
+
+trackConn(UserInputService.InputChanged:Connect(function(input)
+	if scriptUnloaded or input ~= dragInput then return end
+	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStart
+		if delta.Magnitude > 8 then moved = true end
 		local vp = (camera and camera.ViewportSize) or Vector2.new(1280, 720)
 		zezButton.Position = UDim2.fromOffset(
-			math.clamp(startPos.X.Offset + d.X, 8, math.max(8, vp.X - ICON_SIZE - 8)),
-			math.clamp(startPos.Y.Offset + d.Y, 8, math.max(8, vp.Y - ICON_SIZE - 8))
+			math.clamp(startPos.X.Offset + delta.X, 8, math.max(8, vp.X - ICON_SIZE - 8)),
+			math.clamp(startPos.Y.Offset + delta.Y, 8, math.max(8, vp.Y - ICON_SIZE - 8))
 		)
 		positionMainNearIcon()
 	end
 end))
-trackConn(UserInputService.InputEnded:Connect(function(i)
-	if dragging and (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch) then
-		local wasTap = not moved
-		dragging = false
-		if wasTap and os.clock() - lastToggle > 0.18 then
-			lastToggle = os.clock()
-			mainFrame.Visible = not mainFrame.Visible
-			if mainFrame.Visible then confirmFrame.Visible = false; attackPage.Visible = true; positionMainNearIcon() end
-		end
+
+trackConn(UserInputService.InputEnded:Connect(function(input)
+	if input == dragInput then
+		finishIconDrag()
 	end
 end))
+
+local function isFruitTool(tool)
+	if not tool or not tool:IsA("Tool") then return false end
+	local n = string.lower(tool.Name)
+	return string.find(n, "fruit", 1, true) ~= nil
+		or tool:GetAttribute("FruitName") ~= nil
+		or tool:GetAttribute("IsFruit") == true
+end
 
 task.defer(function()
 	if scriptUnloaded then return end
@@ -404,20 +341,10 @@ task.defer(function()
 		if not char or not root or not hum or hum.Health <= 0 then return end
 
 		local tool = char:FindFirstChildOfClass("Tool")
-		local dragonActive = state.dragonFast and isDragonTool(tool)
+		if not tool or not (state.fastAttack or state.autoProximity) then return end
 
-		if dragonActive then
-			hideDragonClaws(char, tool)
-			suppressAttackAnims(hum)
-		else
-			restoreHiddenParts()
-		end
-
-		if not tool or not (state.fastAttack or dragonActive or state.autoProximity) then return end
-
-		local effectiveDelay = dragonActive and math.min(state.attackDelay, 0.025) or state.attackDelay
 		local now = os.clock()
-		if now - lastAttack < effectiveDelay then return end
+		if now - lastAttack < state.attackDelay then return end
 
 		local enemies = Workspace:FindFirstChild("Enemies")
 		if not enemies then return end
@@ -459,7 +386,8 @@ task.defer(function()
 			end
 		end
 
-		if not dragonActive and not UserInputService.TouchEnabled then
+		-- للفواكه: تسجيل الضرر والماستري عبر الريموتات بدون نقرات أو تلويح
+		if not isFruitTool(tool) and not UserInputService.TouchEnabled then
 			if type(mouse1click) == "function" then pcall(mouse1click) end
 			if vim then
 				pcall(function()
@@ -469,18 +397,14 @@ task.defer(function()
 				end)
 			end
 		end
-		pcall(function() tool:Activate() end)
-		if dragonActive then
-			suppressAttackAnims(hum)
-		end
 	end))
 end)
 
 local function unloadScript()
 	if scriptUnloaded then return end
 	scriptUnloaded = true
-	state.fastAttack, state.dragonFast, state.autoProximity = false, false, false
-	restoreHiddenParts()
+	state.fastAttack, state.autoProximity = false, false
+	dragInput = nil
 	for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
 	table.clear(connections)
 	pcall(function() screenGui:Destroy() end)
