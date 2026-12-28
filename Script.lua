@@ -1,4 +1,4 @@
--- ZEZ Fast Attack Script (No Dragon + Silent Fruit Hit/Mastery + Fixed ZEZ Drag/Toggle + YAS/NO Unload)
+-- ZEZ Fast Attack Script (Fruit Hits Like Melee + Hide VFX + Fixed ZEZ Drag/Toggle + YAS/NO Unload)
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -14,6 +14,7 @@ pcall(function() vim = game:GetService("VirtualInputManager") end)
 local ICON_SIZE = 44
 local scriptUnloaded = false
 local connections = {}
+local hiddenVfx = {} -- [Instance] = origEnabled / origTransparency
 
 local function trackConn(c)
 	connections[#connections + 1] = c
@@ -237,7 +238,7 @@ local function makeStepper(parent, labelText, y, onMinus, onPlus)
 	return lbl
 end
 
--- أزرار صفحة FAST ATTACK (بدون Dragon fast)
+-- أزرار صفحة FAST ATTACK
 makeToggle(attackPage, "Fast Attack", 0, 40, 16, state.fastAttack, function(b)
 	state.fastAttack = not state.fastAttack
 	styleToggle(b, state.fastAttack, "Fast Attack")
@@ -330,6 +331,50 @@ local function isFruitTool(tool)
 		or tool:GetAttribute("IsFruit") == true
 end
 
+local function restoreVfx()
+	for inst, prev in pairs(hiddenVfx) do
+		if inst and inst.Parent then
+			pcall(function()
+				if inst:IsA("ParticleEmitter") or inst:IsA("Trail") or inst:IsA("Beam") or inst:IsA("Light") then
+					inst.Enabled = prev
+				elseif inst:IsA("Highlight") then
+					inst.Enabled = prev
+				end
+			end)
+		end
+		hiddenVfx[inst] = nil
+	end
+end
+
+local function hideFruitVfx(char, tool)
+	local seen = {}
+	local function scan(container)
+		if not container then return end
+		for _, d in ipairs(container:GetDescendants()) do
+			if d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Beam") or d:IsA("Light") or d:IsA("Highlight") then
+				seen[d] = true
+				if hiddenVfx[d] == nil then
+					local prev = true
+					pcall(function() prev = d.Enabled end)
+					hiddenVfx[d] = prev
+				end
+				pcall(function() d.Enabled = false end)
+			end
+		end
+	end
+	scan(tool)
+	scan(char)
+
+	for inst, prev in pairs(hiddenVfx) do
+		if not seen[inst] then
+			if inst and inst.Parent then
+				pcall(function() inst.Enabled = prev end)
+			end
+			hiddenVfx[inst] = nil
+		end
+	end
+end
+
 task.defer(function()
 	if scriptUnloaded then return end
 	trackConn(RunService.Heartbeat:Connect(function()
@@ -341,7 +386,17 @@ task.defer(function()
 		if not char or not root or not hum or hum.Health <= 0 then return end
 
 		local tool = char:FindFirstChildOfClass("Tool")
-		if not tool or not (state.fastAttack or state.autoProximity) then return end
+		if not tool or not (state.fastAttack or state.autoProximity) then
+			restoreVfx()
+			return
+		end
+
+		local fruitEquipped = isFruitTool(tool)
+		if fruitEquipped then
+			hideFruitVfx(char, tool)
+		else
+			restoreVfx()
+		end
 
 		local now = os.clock()
 		if now - lastAttack < state.attackDelay then return end
@@ -386,8 +441,9 @@ task.defer(function()
 			end
 		end
 
-		-- للفواكه: تسجيل الضرر والماستري عبر الريموتات بدون نقرات أو تلويح
-		if not isFruitTool(tool) and not UserInputService.TouchEnabled then
+		-- نفس مسار الأسلوب للفاكهة لضمان الدمج والماستري، مع إخفاء الـ VFX
+		pcall(function() tool:Activate() end)
+		if not UserInputService.TouchEnabled then
 			if type(mouse1click) == "function" then pcall(mouse1click) end
 			if vim then
 				pcall(function()
@@ -405,6 +461,7 @@ local function unloadScript()
 	scriptUnloaded = true
 	state.fastAttack, state.autoProximity = false, false
 	dragInput = nil
+	restoreVfx()
 	for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
 	table.clear(connections)
 	pcall(function() screenGui:Destroy() end)
